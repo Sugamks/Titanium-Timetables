@@ -4,6 +4,14 @@ All notable changes to Scheduling Platform are documented in this file.
 
 The version matches `APP_VERSION` in `apps/api/app/version.py` and `version` in `apps/web/package.json`.
 
+## [0.1.9](https://github.com/Sugamks/Titanium-Timetables/compare/v0.1.8...v0.1.9) (2026-12-24)
+
+
+### Bug Fixes
+
+* bug fixes and introduction to tests ([475f9fb](https://github.com/Sugamks/Titanium-Timetables/commit/475f9fb6661e736cc1f6334f9dd9d1c11241ac10))
+* bug fixes and introduction to tests ([1cdc801](https://github.com/Sugamks/Titanium-Timetables/commit/1cdc80165fdaf7b85fc4f0b9a52d94713a559008))
+
 ## [0.1.8](https://github.com/Sugamks/Titanium-Timetables/compare/v0.1.7...v0.1.8) (2026-11-15)
 
 
