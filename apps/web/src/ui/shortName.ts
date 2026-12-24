@@ -1,3 +1,15 @@
+/** Last two digits of the first year: 2026-27 and 2026 both become 26. */
+export function shortFromYear(name: string, used: string[] = []) {
+  const match = name.match(/\d+/);
+  const base = match ? match[0].slice(-2) : "";
+  if (!base) return shortFromName(name, used);
+  const taken = new Set(used.filter(Boolean).map((s) => s.toUpperCase()));
+  if (!taken.has(base)) return base;
+  let i = 2;
+  while (taken.has(`${base}${i}`)) i += 1;
+  return `${base}${i}`;
+}
+
 export function shortFromName(name: string, used: string[] = []) {
   const words = name.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
   if (!words.length) return "";

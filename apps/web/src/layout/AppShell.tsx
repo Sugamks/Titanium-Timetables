@@ -3,11 +3,13 @@ import { NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-route
 import { api } from "../api";
 import { profileFromMe, useAuth } from "../auth";
 import { useTheme } from "../theme";
+import ConfirmDialog from "../ui/ConfirmDialog";
 import FirstVisit from "../ui/FirstVisit";
 import SearchSelect from "../ui/SearchSelect";
+import { useToast } from "../ui/Toast";
 import UpdateOffer from "../ui/UpdateOffer";
 import { IconButton, icons, type ActionIcon } from "../ui/icons";
-import { currentYearId, onYearChange, setCurrentYearId } from "../year";
+import { currentYearId, onCatalogChange, onYearChange, setCurrentYearId } from "../year";
 
 const SIDEBAR_KEY = "sidebar-collapsed";
 
@@ -17,6 +19,10 @@ type NavGroup = { heading: string; items: NavItem[] };
 export default function AppShell() {
   const { setUser, user } = useAuth();
   const { isDark, toggleDark } = useTheme();
+  const toast = useToast();
+  const [demoOn, setDemoOn] = useState(false);
+  const [demoAsk, setDemoAsk] = useState<"on" | "off" | null>(null);
+  const [demoBusy, setDemoBusy] = useState(false);
   const [academicYearId, setAcademicYearId] = useState(currentYearId);
   const [academicYears, setAcademicYears] = useState<{ id: string; name: string }[]>([]);
   const [narrowOpen, setNarrowOpen] = useState(false);
@@ -70,26 +76,31 @@ export default function AppShell() {
     api("/v1/me")
       .then((m) => setUser(profileFromMe(m)))
       .catch(() => undefined);
-    api("/v1/catalog")
-      .then((c) => {
-        const years = c.academic_years || [];
-        const withData = new Set((c.sections || []).map((s: { academic_year_id?: string }) => s.academic_year_id).filter(Boolean));
-        for (const s of c.subjects || []) {
-          for (const yid of s.academic_year_ids || []) withData.add(yid);
-        }
-        const useful = years.filter((y: { id: string }) => withData.has(y.id));
-        const list = useful.length ? useful : years;
-        setAcademicYears(list);
-        const stored = currentYearId();
-        const next =
-          (stored && list.some((y: { id: string }) => y.id === stored) && stored) ||
-          list[0]?.id ||
-          "";
-        setAcademicYearId(next);
-        if (next && next !== stored) setCurrentYearId(next);
-      })
+    api<{ on?: boolean }>("/v1/demo", {}, { busy: false })
+      .then((d) => setDemoOn(Boolean(d.on)))
       .catch(() => undefined);
-    return onYearChange(() => setAcademicYearId(currentYearId()));
+    function loadYears() {
+      api("/v1/catalog")
+        .then((c) => {
+          const list = c.academic_years || [];
+          setAcademicYears(list);
+          const stored = currentYearId();
+          const next =
+            (stored && list.some((y: { id: string }) => y.id === stored) && stored) ||
+            list[0]?.id ||
+            "";
+          setAcademicYearId(next);
+          if (next && next !== stored) setCurrentYearId(next);
+        })
+        .catch(() => undefined);
+    }
+    loadYears();
+    const stopYear = onYearChange(() => setAcademicYearId(currentYearId()));
+    const stopCatalog = onCatalogChange(loadYears);
+    return () => {
+      stopYear();
+      stopCatalog();
+    };
   }, []);
 
   useEffect(() => {
@@ -231,10 +242,25 @@ export default function AppShell() {
             <div className={`mt-1.5 flex gap-1 ${compact ? "flex-col items-center" : ""}`}>
               <button
                 type="button"
+                onClick={() => {
+                  setNarrowOpen(false);
+                  setDemoAsk(demoOn ? "off" : "on");
+                }}
+                className={`flex items-center justify-center min-h-10 text-sm app-sidebar-chip whitespace-nowrap ${
+                  compact ? "w-10 px-0 text-xs" : "flex-1 px-1"
+                } ${demoOn ? "app-sidebar-demo-on" : ""}`}
+                title={demoOn ? "Demo mode is on" : "Fill Demo School for a presentation"}
+                aria-pressed={demoOn}
+                aria-label={demoOn ? "Turn demo mode off" : "Turn demo mode on"}
+              >
+                Demo
+              </button>
+              <button
+                type="button"
                 onClick={toggleDark}
                 data-tour="theme"
-                className={`flex items-center justify-center gap-2 min-h-10 text-sm app-sidebar-chip ${
-                  compact ? "w-10" : "flex-1 px-2"
+                className={`flex items-center justify-center gap-1 min-h-10 text-sm app-sidebar-chip whitespace-nowrap ${
+                  compact ? "w-10" : "flex-1 px-1"
                 }`}
                 title={isDark ? "Switch to light mode" : "Switch to dark mode"}
                 aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
@@ -245,7 +271,7 @@ export default function AppShell() {
               <button
                 type="button"
                 onClick={() => setGuideNonce((n) => n + 1)}
-                className={`flex items-center justify-center min-h-10 text-sm app-sidebar-chip ${compact ? "px-1 text-xs" : "flex-1"}`}
+                className={`flex items-center justify-center min-h-10 text-sm app-sidebar-chip whitespace-nowrap ${compact ? "w-10 px-0 text-xs" : "flex-1 px-1"}`}
                 aria-label="Guide"
               >
                 Guide
@@ -253,6 +279,39 @@ export default function AppShell() {
             </div>
         </div>
       </aside>
+      <ConfirmDialog
+        open={demoAsk !== null}
+        title={demoAsk === "off" ? "Turn demo mode off?" : "Turn demo mode on?"}
+        body={
+          demoAsk === "off"
+            ? "This restores the school that was open before demo mode."
+            : "Demo School fills classes 1A–3B, subjects, teachers, and lessons. Current school data in this file is kept aside and comes back when you turn demo off."
+        }
+        confirmLabel={demoAsk === "off" ? "Turn off" : "Turn on"}
+        danger={false}
+        busy={demoBusy}
+        onCancel={() => !demoBusy && setDemoAsk(null)}
+        onConfirm={async () => {
+          if (!demoAsk) return;
+          setDemoBusy(true);
+          try {
+            const next = demoAsk === "on";
+            const r = await api<{ academic_year_id?: string | null }>("/v1/demo", {
+              method: "POST",
+              body: JSON.stringify({ on: next, confirm: true }),
+            });
+            if (r.academic_year_id) setCurrentYearId(r.academic_year_id);
+            else if (!next) setCurrentYearId("");
+            setDemoAsk(null);
+            toast(next ? "Demo School is ready." : "Demo mode is off.");
+            window.location.reload();
+          } catch (e: any) {
+            toast(e.message || "Could not change demo mode", { tone: "error" });
+          } finally {
+            setDemoBusy(false);
+          }
+        }}
+      />
       <main className="flex-1 min-h-0 min-w-0 overflow-auto p-6">
         <button type="button" className="shell-menu" onClick={() => setNarrowOpen(true)}>Menu</button>
         <button type="button" className={`shell-scrim${narrowOpen ? " is-open" : ""}`} aria-label="Close menu" onClick={() => setNarrowOpen(false)} />

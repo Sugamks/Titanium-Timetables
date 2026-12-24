@@ -10,9 +10,11 @@ import BellTimesEditor from "./timetable/BellTimesEditor";
 import PageHelp from "../ui/PageHelp";
 import ErrorBanner from "../ui/ErrorBanner";
 import { inputClass } from "../ui/SearchSelect";
-import { shortFromName } from "../ui/shortName";
+import { shortFromYear } from "../ui/shortName";
 import SaveFileButton from "../ui/TimetableFile";
 import Modal from "../ui/Modal";
+import { plainNameError } from "../ui/plainName";
+import { plainNameInputProps } from "../ui/plainNameInput";
 
 function apiError(e: any): string {
   const d = e?.detail;
@@ -131,8 +133,9 @@ export default function TimetablePage() {
       setErr("Select an academic year first.");
       return;
     }
-    if (!form.name.trim()) {
-      setErr("Enter a template name.");
+    const nameErr = plainNameError(form.name, "Template name");
+    if (nameErr) {
+      setErr(nameErr);
       return;
     }
     setSaving(true);
@@ -163,8 +166,9 @@ export default function TimetablePage() {
   async function saveTemplate(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedId || deleted) return;
-    if (!edit.name.trim()) {
-      setErr("Enter a template name.");
+    const nameErr = plainNameError(edit.name, "Template name");
+    if (nameErr) {
+      setErr(nameErr);
       return;
     }
     setUpdating(true);
@@ -293,14 +297,31 @@ export default function TimetablePage() {
     await loadTemplates();
   }
 
+  function bellKey(row: any) {
+    const periods = (row?.periods || [])
+      .map((p: any) => `${p.id}:${String(p.start_time || "").slice(0, 5)}:${String(p.end_time || "").slice(0, 5)}`)
+      .join("|");
+    const days = (row?.days || [])
+      .map((d: any) => `${d.id}:${JSON.stringify(d.custom_times || {})}`)
+      .join("|");
+    return `${periods}#${days}`;
+  }
+
   async function saveTimes() {
     if (!selectedId || deleted) return;
     setSavingTimes(true);
     setErr("");
     try {
-      await refreshTemplate();
+      const before = bellKey(selected);
+      const t = await api<any[]>(timetablesUrl(undefined, showDeleted));
+      setTts(t);
+      const row = t.find((x) => x.id === selectedId) || selected;
       setPreviewReady(true);
-      toast(`Saved bell times for “${selected?.name || "this template"}”. The week is below.`);
+      if (bellKey(row) === before) {
+        toast("Bell times are unchanged.");
+      } else {
+        toast(`Saved bell times for “${row?.name || "this template"}”. The week is below.`);
+      }
     } catch (e: any) {
       setErr(apiError(e));
     } finally {
@@ -329,6 +350,15 @@ export default function TimetablePage() {
 
   async function patchPeriod(pid: string, body: Record<string, string>) {
     setErr("");
+    const prev = (selected?.periods || []).find((p: any) => p.id === pid);
+    const sameStart = !body.start_time || String(prev?.start_time || "").slice(0, 5) === String(body.start_time).slice(0, 5);
+    const sameEnd = !body.end_time || String(prev?.end_time || "").slice(0, 5) === String(body.end_time).slice(0, 5);
+    const sameName = !body.name || (prev?.name || "") === body.name;
+    const sameType = !body.period_type || (prev?.period_type || "teaching") === body.period_type;
+    if (sameStart && sameEnd && sameName && sameType) {
+      toast("Bell times are unchanged.");
+      return;
+    }
     try {
       await api(`/v1/periods/${pid}`, { method: "PATCH", body: JSON.stringify(body) });
       setPreviewReady(false);
@@ -440,7 +470,7 @@ export default function TimetablePage() {
                 onChange={(e) => {
                   const name = e.target.value.toUpperCase();
                   setNewYear(name);
-                  if (!yearShortTouched) setYearShort(shortFromName(name, years.map((y: any) => y.short_name)));
+                  if (!yearShortTouched) setYearShort(shortFromYear(name, years.map((y: any) => y.short_name)));
                 }}
                 required
               />
@@ -476,7 +506,7 @@ export default function TimetablePage() {
           <input
             className="mt-1 w-full border rounded px-2 py-1"
             value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
+            {...plainNameInputProps(form.name, (name) => setForm({ ...form, name }))}
             placeholder="e.g. Main school"
           />
         </label>
@@ -630,7 +660,7 @@ export default function TimetablePage() {
               <input
                 className="mt-1 w-full border rounded-lg px-3 py-2"
                 value={edit.name}
-                onChange={(e) => setEdit({ ...edit, name: e.target.value })}
+                {...plainNameInputProps(edit.name, (name) => setEdit({ ...edit, name }))}
               />
             </label>
             <label className="block text-sm">

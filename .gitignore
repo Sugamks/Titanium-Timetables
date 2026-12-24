@@ -3,6 +3,7 @@
 *.py[cod]
 .pytest_cache/
 .mypy_cache/
+.cursor/
 
 node_modules/
 apps/web/dist/
@@ -17,8 +18,8 @@ apps/web/dist/
 
 /data/
 apps/api/data/
-apps/api/tests/
 startup-error.txt
+*.demo-backup.db
 
 .DS_Store
 Thumbs.db

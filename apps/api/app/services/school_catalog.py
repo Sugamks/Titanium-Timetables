@@ -8,6 +8,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app import models
+from app.services.names import require_plain_name
 
 
 def _clean(value: str | None) -> str:
@@ -50,6 +51,36 @@ def _unique_short(name: str, used: set[str]) -> str:
     while f"{stem}{i}" in taken:
         i += 1
     return f"{stem}{i}"
+
+
+def _year_short_base(name: str) -> str:
+    match = re.search(r"\d+", name or "")
+    if not match:
+        return ""
+    digits = match.group(0)
+    return digits[-2:] if len(digits) >= 2 else digits
+
+
+def _unique_year_short(name: str, used: set[str]) -> str:
+    taken = {u.upper() for u in used if u}
+    base = _year_short_base(name) or _short_from_name(name)
+    if base and base not in taken:
+        return base
+    stem = base or "YR"
+    i = 2
+    while f"{stem}{i}" in taken:
+        i += 1
+    return f"{stem}{i}"
+
+
+def choose_year_short(name: str, requested: str | None, used: set[str]) -> str:
+    short = _clean(requested).upper()[:16]
+    taken = {u.upper() for u in used if u}
+    if short:
+        if short in taken:
+            raise ValueError("This short name is already used")
+        return short
+    return _unique_year_short(name, taken)
 
 
 def choose_short(name: str, requested: str | None, used: set[str]) -> str:
@@ -114,7 +145,7 @@ def add_year(db: Session, name: str, is_current: bool = True, short_name: str | 
         for year in db.query(models.AcademicYear).all():
             year.is_current = False
     used = {(y.short_name or "").upper() for y in db.query(models.AcademicYear).all()}
-    year = models.AcademicYear(name=name, is_current=is_current, short_name=choose_short(name, short_name, used))
+    year = models.AcademicYear(name=name, is_current=is_current, short_name=choose_year_short(name, short_name, used))
     db.add(year)
     db.commit()
     db.refresh(year)
@@ -157,10 +188,10 @@ def add_teacher(
     short_name: str | None = None,
     is_active: bool = True,
 ) -> models.Teacher:
-    name = _clean(name).upper()
+    name = require_plain_name(_clean(name), "Teacher name").upper()
     department = _clean(department).upper()
-    if not name:
-        raise ValueError("Teacher name is required")
+    if department:
+        department = require_plain_name(department, "Department").upper()
     clash = (
         db.query(models.Teacher)
         .join(models.Resource, models.Teacher.resource_id == models.Resource.id)
@@ -192,10 +223,10 @@ def add_class(
     class_teacher_id: str | None = None,
     short_name: str | None = None,
 ) -> models.Section:
-    class_name = _clean(class_name).upper()
+    class_name = require_plain_name(_clean(class_name), "Class name").upper()
     section_name = _clean(section_name).upper()
-    if not class_name:
-        raise ValueError("Class name is required")
+    if section_name:
+        section_name = require_plain_name(section_name, "Section name").upper()
     year = db.get(models.AcademicYear, academic_year_id)
     if not year:
         raise ValueError("Academic year not found")
@@ -319,9 +350,7 @@ def update_teacher(db: Session, teacher_id: str, fields: dict) -> models.Teacher
     if not teacher or not teacher.resource:
         raise ValueError("Teacher not found")
     if "name" in fields:
-        name = _clean(fields["name"]).upper()
-        if not name:
-            raise ValueError("Teacher name is required")
+        name = require_plain_name(_clean(fields["name"]), "Teacher name").upper()
         clash = (
             db.query(models.Teacher)
             .join(models.Resource, models.Teacher.resource_id == models.Resource.id)
@@ -337,6 +366,8 @@ def update_teacher(db: Session, teacher_id: str, fields: dict) -> models.Teacher
         teacher.resource.name = name
     if "department" in fields:
         department = _clean(fields["department"]).upper()
+        if department:
+            department = require_plain_name(department, "Department").upper()
         teacher.department = department or None
     if "short_name" in fields:
         _save_short(teacher, db.query(models.Teacher).all(), fields["short_name"])
@@ -354,11 +385,11 @@ def update_class(db: Session, section_id: str, fields: dict) -> models.Section:
     class_name = section.class_name
     section_name = section.section_name or ""
     if "class_name" in fields:
-        class_name = _clean(fields["class_name"]).upper()
-        if not class_name:
-            raise ValueError("Class name is required")
+        class_name = require_plain_name(_clean(fields["class_name"]), "Class name").upper()
     if "section_name" in fields:
         section_name = _clean(fields["section_name"]).upper()
+        if section_name:
+            section_name = require_plain_name(section_name, "Section name").upper()
     if "class_name" in fields or "section_name" in fields:
         clash = (
             db.query(models.Section)
@@ -405,7 +436,14 @@ def repair_entry_names(db: Session) -> None:
         if year.name != name:
             year.name = name
             changed = True
-        short = _apply_short(name, year.short_name, used)
+        current = (year.short_name or "").strip().upper()
+        legacy = _unique_short(name, set())
+        taken = {u.upper() for u in used if u}
+        if current and current not in taken and current != legacy:
+            short = current
+        else:
+            short = _unique_year_short(name, taken)
+        used.add(short)
         if year.short_name != short:
             year.short_name = short
             changed = True

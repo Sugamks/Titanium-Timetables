@@ -102,6 +102,35 @@ def cascade_forward(periods: list, from_index: int = 0) -> None:
         nxt.end_time = add_minutes(nxt.start_time, dur)
 
 
+def slot_overlap_message(slots: list[tuple[str, object, object]]) -> str | None:
+    """Reject two periods that share or overlap the same clock range."""
+    prev_name = ""
+    prev_start = None
+    prev_end = None
+    for name, start, end in slots:
+        start_m = time_to_minutes(as_time(start) if not isinstance(start, time) else start)
+        end_m = time_to_minutes(as_time(end) if not isinstance(end, time) else end)
+        label = (name or "Period").strip() or "Period"
+        if start_m is None or end_m is None:
+            continue
+        if end_m <= start_m:
+            return f"{label} must end after it starts."
+        if prev_end is not None and start_m < prev_end:
+            if start_m == prev_start and end_m == prev_end:
+                return f"{label} uses the same time slot as {prev_name}."
+            return f"{label} overlaps {prev_name}."
+        prev_name = label
+        prev_start = start_m
+        prev_end = end_m
+    return None
+
+
+def periods_overlap_message(periods: list) -> str | None:
+    ordered = sorted(periods, key=lambda p: getattr(p, "sort_order", 0))
+    slots = [(getattr(p, "name", "") or "Period", getattr(p, "start_time", None), getattr(p, "end_time", None)) for p in ordered]
+    return slot_overlap_message(slots)
+
+
 def apply_period_time_change(db: Session, period: models.Period, start: time | None = None, end: time | None = None) -> None:
     if start is not None:
         dur = period_duration_minutes(period)
@@ -122,6 +151,9 @@ def apply_period_time_change(db: Session, period: models.Period, start: time | N
     )
     idx = next((i for i, p in enumerate(siblings) if p.id == period.id), 0)
     cascade_forward(siblings, idx)
+    clash = periods_overlap_message(siblings)
+    if clash:
+        raise ValueError(clash)
 
 
 TEACHING_TYPE = "teaching"

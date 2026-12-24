@@ -5,6 +5,7 @@ import SearchSelect, { Field, inputClass, MultiSearchSelect, type SelectOption }
 import { IconButton } from "../../ui/icons";
 import { isJoinedLesson, joinedShort } from "../../ui/lessonMarks";
 import NeedTemplate from "../../ui/NeedTemplate";
+import Modal from "../../ui/Modal";
 
 type LessonDraft = {
   id: string;
@@ -109,6 +110,7 @@ export default function LessonsPanel({
   const [replaceFrom, setReplaceFrom] = useState("");
   const [replaceTo, setReplaceTo] = useState("");
   const [replacing, setReplacing] = useState(false);
+  const [replaceNote, setReplaceNote] = useState("");
   const [openId, setOpenId] = useState("");
   const [edit, setEdit] = useState<LessonDraft | null>(null);
   const [splitStaff, setSplitStaff] = useState(false);
@@ -453,7 +455,7 @@ export default function LessonsPanel({
         }),
       });
       await onChanged();
-      onMessage(`Replaced staff on ${r.updated || 0} lesson${r.updated === 1 ? "" : "s"}. Generate again to reshuffle the week.`);
+      setReplaceNote(`Replaced staff on ${r.updated || 0} lesson${r.updated === 1 ? "" : "s"}. Generate again to reshuffle the week.`);
     } catch (e: any) {
       onError(e.message);
     } finally {
@@ -996,6 +998,17 @@ export default function LessonsPanel({
           </div>
         )}
       </section>
+      <Modal open={!!replaceNote} align="center" onClose={() => setReplaceNote("")}>
+        <div className="bg-paper-3 rounded-xl border w-full max-w-md p-5 space-y-3" onClick={(e) => e.stopPropagation()}>
+          <h2 className="text-lg font-semibold">Staff replaced</h2>
+          <p className="text-sm text-muted">{replaceNote}</p>
+          <div className="flex justify-end">
+            <button type="button" className="bg-accent text-accent-ink rounded-lg px-3 py-1.5 text-sm" onClick={() => setReplaceNote("")}>
+              OK
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

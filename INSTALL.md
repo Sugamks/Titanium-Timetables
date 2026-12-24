@@ -130,13 +130,23 @@ With `POC_MODE=true` (the default in code), the UI signs in as Staff. With `POC_
 
 ## 8. Tests
 
-`pytest` is not in `apps/api/requirements.txt`. Install it into the virtualenv, then run from `apps\api` so `app` imports resolve:
+Install API test deps into the virtualenv, then run from `apps\api`:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install pytest
+.\.venv\Scripts\python.exe -m pip install -r apps\api\requirements.txt -r apps\api\requirements-dev.txt
 cd apps\api
 ..\..\.venv\Scripts\python.exe -m pytest
 ```
+
+That suite covers unit, API e2e (TestClient), and stability loops. Web unit tests:
+
+```powershell
+cd apps\web
+npm ci
+npm test
+```
+
+GitHub Actions workflow `.github/workflows/ci.yml` runs both suites on every pull request and on pushes to `master`.
 
 ## 9. Windows executable
 

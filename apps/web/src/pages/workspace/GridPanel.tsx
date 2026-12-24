@@ -267,6 +267,31 @@ export default function GridPanel({
     return grid?.version?.status === "published" || grid?.version?.status === "archived";
   }
 
+  function selectedTemplate() {
+    const tid = timetableId || versionChoices.find((v) => v.id === versionId)?.tid;
+    return tts.find((t) => t.id === tid);
+  }
+
+  function publishBlockReason() {
+    const template = selectedTemplate();
+    if ((template?.status || "").toLowerCase() === "draft") {
+      return "This template is still Draft. Finish it and set the status to Active before publishing.";
+    }
+    if (template?.is_disabled) {
+      return "This template is disabled. Enable it before publishing.";
+    }
+    if (!(grid?.allocations || []).length) {
+      return "This timetable is unfinished. Generate and place lessons before publishing.";
+    }
+    if (allUnplaced.length) {
+      return "This timetable is unfinished. Place every lesson card before publishing.";
+    }
+    if (grid?.health && grid.health.ok === false) {
+      return "Hard clashes remain. Fix them before publishing.";
+    }
+    return "";
+  }
+
   async function run() {
     if (weekFrozen()) {
       onError("This week is published. Open a draft to change it.");
@@ -366,6 +391,11 @@ export default function GridPanel({
       onError("This week is published. Open a draft to change it.");
       return;
     }
+    const blocked = publishBlockReason();
+    if (blocked) {
+      onError(blocked);
+      return;
+    }
     const vid = versionId || (await ensureVersion());
     const picked = versionChoices.find((v) => v.id === vid) || versionChoices.find((v) => v.tid === timetableId);
     if (!picked?.tid) {
@@ -377,11 +407,10 @@ export default function GridPanel({
     try {
       await api(`/v1/go-live/${vid}`, { method: "POST" });
       setFileDirty(false);
-      const draft = await api<{ id: string }>(`/v1/timetables/${picked.tid}/fork-edit`, { method: "POST" });
       await onChanged();
-      setVersionId(draft.id);
-      await loadGrid(draft.id);
-      onMessage("Published. A new draft is open. The published week stays as it was until you publish again.");
+      setVersionId(vid);
+      await loadGrid(vid);
+      onMessage("Published. My timetable and the class week now read this copy.");
     } catch (e: any) {
       onError(e.message);
     } finally {
@@ -925,11 +954,21 @@ export default function GridPanel({
             </button>
           )}
           {weekFrozen() ? (
-            <button onClick={openDraft} disabled={publishing || !versionId} className="bg-success hover:bg-success text-accent-ink rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-55">
-              {publishing ? "Opening…" : "New draft"}
-            </button>
+            <>
+              <button type="button" disabled className="bg-success text-accent-ink rounded-lg px-4 py-2 text-sm font-medium opacity-80">
+                Published
+              </button>
+              <button onClick={openDraft} disabled={publishing || !versionId} className="border border-line rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-55">
+                {publishing ? "Opening…" : "New draft"}
+              </button>
+            </>
           ) : (
-            <button onClick={publish} disabled={publishing || !versionId} className="bg-success hover:bg-success text-accent-ink rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-55">
+            <button
+              onClick={publish}
+              disabled={publishing || !versionId || !!publishBlockReason()}
+              title={publishBlockReason() || "Publish this week"}
+              className="bg-success hover:bg-success text-accent-ink rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-55"
+            >
               {publishing ? "Publishing…" : "Publish"}
             </button>
           )}

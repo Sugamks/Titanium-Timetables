@@ -3,7 +3,6 @@ import { api, getToken } from "../../api";
 import { chipStyle } from "../../ui/colors";
 import { cardFullTitle, cardShortLabel } from "../../ui/lessonMarks";
 import { isTeachingPeriod, periodTypeLabel } from "../../periods";
-import { IconButton } from "../../ui/icons";
 import ErrorBanner from "../../ui/ErrorBanner";
 import SearchSelect from "../../ui/SearchSelect";
 
@@ -251,13 +250,14 @@ export default function ReportsPanel({ yearId, tts }: { yearId: string; tts: any
                     </>
                 ) : null}
                 <div className="ml-auto">
-                    <IconButton
-                        icon="download"
-                        label={downloading ? "Downloading…" : "Download"}
-                        variant="bordered"
+                    <button
+                        type="button"
+                        className="border border-rule rounded-lg px-3 py-1.5 text-sm bg-paper-3 hover:bg-paper-2 disabled:opacity-55"
                         disabled={downloading || !versionId}
                         onClick={downloadExcel}
-                    />
+                    >
+                        {downloading ? "Exporting…" : "Export"}
+                    </button>
                 </div>
             </div>
 

@@ -17,7 +17,10 @@ def institution_from_file() -> str | None:
 
 
 def institution_name() -> str | None:
+    from app.services.demo_mode import demo_is_on
     from app.services.staff_profile import read_profile
 
+    if demo_is_on():
+        return "Demo School"
     name = (read_profile().get("institution") or "").strip()
     return name or institution_from_file()

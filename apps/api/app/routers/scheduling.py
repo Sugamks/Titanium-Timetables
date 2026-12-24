@@ -26,8 +26,10 @@ from app.services.time_grids import (
     ensure_days,
     insert_period,
     is_teaching_type,
+    periods_overlap_message,
     renumber_teaching_names,
     set_teaching_period_count,
+    slot_overlap_message,
     teaching_display_name,
     weekday_list,
 )
@@ -37,6 +39,7 @@ from app.services.cell_groups import _bind_band, _section_ids
 from app.services.constraint_presets import apply_preset
 from app.services.day_times import as_times_map, day_payload
 from app.services.group_grids import band_time_grid_ids
+from app.services.names import require_plain_name
 from app.services.school_catalog import (
     add_class,
     add_teacher,
@@ -672,9 +675,10 @@ def _subject_out(s: models.Subject, year_ids: list[str] | None = None) -> dict:
 @router.post("/subjects")
 def create_subject(body: SubjectIn, db: Session = Depends(get_db), user=Depends(require_roles("constructor"))):
     _require_template(db, body.academic_year_id)
-    name = (body.name or "").strip().upper()
-    if not name:
-        raise HTTPException(400, "Subject name is required")
+    try:
+        name = require_plain_name(body.name, "Subject name").upper()
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     if db.query(models.Subject).filter(func.lower(models.Subject.name) == name.lower()).first():
         raise HTTPException(
             400,
@@ -714,9 +718,10 @@ def update_subject(sid: str, body: SubjectPatch, db: Session = Depends(get_db), 
     if not s:
         raise HTTPException(404, "Subject not found")
     if body.name is not None:
-        name = body.name.strip().upper()
-        if not name:
-            raise HTTPException(400, "Subject name is required")
+        try:
+            name = require_plain_name(body.name, "Subject name").upper()
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
         clash = (
             db.query(models.Subject)
             .filter(func.lower(models.Subject.name) == name.lower(), models.Subject.id != s.id)
@@ -1811,6 +1816,25 @@ def patch_day_times(day_id: str, body: DayTimesIn, db: Session = Depends(get_db)
             current.pop(str(pid), None)
             continue
         current[str(pid)] = as_times_map({pid: spec}).get(str(pid), {"start_time": None, "end_time": None})
+    periods = (
+        db.query(models.Period)
+        .filter_by(time_grid_id=day.time_grid_id)
+        .order_by(models.Period.sort_order)
+        .all()
+    )
+    slots = []
+    for period in periods:
+        over = current.get(str(period.id)) or {}
+        slots.append(
+            (
+                period.name or "Period",
+                over.get("start_time") or period.start_time,
+                over.get("end_time") or period.end_time,
+            )
+        )
+    clash = slot_overlap_message(slots)
+    if clash:
+        raise HTTPException(400, clash)
     day.custom_times = current
     flag_modified(day, "custom_times")
     db.commit()
@@ -2010,9 +2034,10 @@ def _sync_weekend_days(db: Session, grid: models.TimeGrid, include_saturday: boo
 
 @router.post("/timetables")
 def create_timetable(body: TimetableIn, db: Session = Depends(get_db), user=Depends(require_roles("constructor"))):
-    name = (body.name or "").strip()
-    if not name:
-        raise HTTPException(400, "Template name is required")
+    try:
+        name = require_plain_name(body.name, "Template name")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     if body.time_grid_id:
         grid = db.get(models.TimeGrid, body.time_grid_id)
         if not grid:
@@ -2059,9 +2084,10 @@ def update_timetable(tid: str, body: TimetableUpdate, db: Session = Depends(get_
     t = _get_timetable(db, tid)
     data = body.model_dump(exclude_unset=True)
     if "name" in data:
-        name = (data["name"] or "").strip()
-        if not name:
-            raise HTTPException(400, "Template name is required")
+        try:
+            name = require_plain_name(data["name"], "Template name")
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
         if _template_name_taken(db, name, t.academic_year_id, exclude_id=t.id):
             raise HTTPException(400, f"A template named “{name}” already exists for this year.")
         t.name = name
@@ -2291,12 +2317,16 @@ def update_period(pid: str, body: PeriodIn, db: Session = Depends(get_db), user=
     )
     renumber_teaching_names(siblings)
     if body.start_time is not None or body.end_time is not None:
-        apply_period_time_change(
-            db,
-            row,
-            start=as_time(body.start_time) if body.start_time is not None else None,
-            end=as_time(body.end_time) if body.end_time is not None else None,
-        )
+        try:
+            apply_period_time_change(
+                db,
+                row,
+                start=as_time(body.start_time) if body.start_time is not None else None,
+                end=as_time(body.end_time) if body.end_time is not None else None,
+            )
+        except ValueError as exc:
+            db.rollback()
+            raise HTTPException(400, str(exc)) from exc
     if body.period_type:
         reason = f"change {row.name or 'period'} type"
     elif body.start_time is not None or body.end_time is not None:

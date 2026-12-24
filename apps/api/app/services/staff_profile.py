@@ -58,6 +58,16 @@ def read_profile() -> dict:
     }
 
 
+def set_institution(name: str) -> None:
+    """Change school name only. Leave the rest of the profile as it is."""
+    path = profile_path()
+    data = read_profile()
+    data["institution"] = " ".join((name or "").split())[:120]
+    if not path.is_file() and not data.get("username"):
+        return
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
 def write_profile(
     name: str,
     username: str,

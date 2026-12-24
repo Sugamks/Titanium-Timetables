@@ -34,7 +34,7 @@ export default function ReportsPage() {
                         <PageHelp page="reports" />
                     </div>
                     <p className="text-muted text-sm mt-1 max-w-2xl">
-                        Class, teacher, subject, unplaced, and load views. Download Excel for class and staff sheets.
+                        Class, teacher, subject, unplaced, and load views. Export Excel for class and staff sheets.
                     </p>
                 </div>
             </header>

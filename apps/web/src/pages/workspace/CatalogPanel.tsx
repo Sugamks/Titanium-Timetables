@@ -7,6 +7,9 @@ import ErrorBanner from "../../ui/ErrorBanner";
 import { hexColor, nextSubjectColor } from "../../ui/colors";
 import { useToast } from "../../ui/Toast";
 import NeedTemplate, { yearHasTemplate } from "../../ui/NeedTemplate";
+import { plainNameError } from "../../ui/plainName";
+import { plainNameInputProps } from "../../ui/plainNameInput";
+import ConfirmDialog from "../../ui/ConfirmDialog";
 
 function SubjectEditor({
   subject,
@@ -39,6 +42,7 @@ function SubjectEditor({
       className="grid grid-cols-[minmax(0,1fr)_6rem_auto] gap-2 items-end"
       onSubmit={(e) => {
         e.preventDefault();
+        if (plainNameError(name, "Subject name")) return;
         onSave({ name, short_name: short, color, category, is_active: active });
       }}
     >
@@ -46,11 +50,10 @@ function SubjectEditor({
         <input
           className={`${inputClass} h-10`}
           value={name}
-          onChange={(e) => {
-            const next = e.target.value.toUpperCase();
+          {...plainNameInputProps(name, (next) => {
             setName(next);
             if (!shortTouched) setShort(nextShort(next));
-          }}
+          }, { upper: true })}
           required
         />
       </Field>
@@ -112,6 +115,8 @@ export default function CatalogPanel({
   const [subjectError, setSubjectError] = useState("");
   const [saving, setSaving] = useState("");
   const [openSubjectId, setOpenSubjectId] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   function shortFromName(name: string, used: string[] = []) {
     const words = name.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
@@ -135,6 +140,11 @@ export default function CatalogPanel({
 
   async function addSubject(e: React.FormEvent) {
     e.preventDefault();
+    const nameErr = plainNameError(subject.name, "Subject name");
+    if (nameErr) {
+      setSubjectError(nameErr);
+      return;
+    }
     setSubjectError("");
     setSaving("subject");
     try {
@@ -175,8 +185,7 @@ export default function CatalogPanel({
                 className={`${inputClass} h-10`}
                 value={subject.name}
                 placeholder="Enter subject name"
-                onChange={(e) => {
-                  const name = e.target.value.toUpperCase();
+                {...plainNameInputProps(subject.name, (name) => {
                   if (subjectError) setSubjectError("");
                   setSubject({
                     ...subject,
@@ -185,7 +194,7 @@ export default function CatalogPanel({
                       ? subject.short_name
                       : shortFromName(name, (catalog?.subjects || []).map((s: any) => s.short_name)),
                   });
-                }}
+                }, { upper: true })}
                 required
               />
             </Field>
@@ -269,20 +278,34 @@ export default function CatalogPanel({
                   }}
                 />
               }
-              onDelete={async () => {
-                setSubjectError("");
-                try {
-                  await api(`/v1/subjects/${s.id}`, { method: "DELETE" });
-                  if (openSubjectId === s.id) setOpenSubjectId("");
-                  await onChanged();
-                  toast(`Removed subject “${s.name}”.`);
-                } catch (err: any) {
-                  setSubjectError(err.message);
-                }
-              }}
+              onDelete={() => setPendingDelete({ id: s.id, name: s.name })}
             />
           ))}
         </DataList>
+        <ConfirmDialog
+          open={!!pendingDelete}
+          title="Delete subject"
+          body={`Delete subject “${pendingDelete?.name || ""}”? Lessons that use this subject must be removed first.`}
+          busy={deleting}
+          onCancel={() => !deleting && setPendingDelete(null)}
+          onConfirm={async () => {
+            if (!pendingDelete) return;
+            setSubjectError("");
+            setDeleting(true);
+            try {
+              await api(`/v1/subjects/${pendingDelete.id}`, { method: "DELETE" });
+              if (openSubjectId === pendingDelete.id) setOpenSubjectId("");
+              await onChanged();
+              toast(`Removed subject “${pendingDelete.name}”.`);
+              setPendingDelete(null);
+            } catch (err: any) {
+              setSubjectError(err.message);
+              setPendingDelete(null);
+            } finally {
+              setDeleting(false);
+            }
+          }}
+        />
       </section>
     </div>
   );

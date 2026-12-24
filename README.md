@@ -58,7 +58,8 @@ Build steps for the `.exe` and the MSI are in [INSTALL.md](INSTALL.md).
 | `apps/desktop/serve.py` | Runs the API on port `8765` and serves `apps/web/dist`. |
 | `apps/desktop/build.ps1` | Builds `dist\TitaniumTimetables\TitaniumTimetables.exe`. |
 | `apps/api/migrations` | SQL migrations applied as the schema is ensured. |
-| `apps/api/tests` | API tests. |
+| `apps/api/tests` | API unit, e2e, and stability tests (`pytest`). |
+| `.github/workflows/ci.yml` | PR checks: API pytest + web vitest/build. |
 
 `npm run dev` proxies `/v1` and `/health` to `http://127.0.0.1:8000`. Start `apps/api/run.py` in another terminal before using the dev UI. `serve.py` is a separate process on port `8765` and serves the built UI.
 

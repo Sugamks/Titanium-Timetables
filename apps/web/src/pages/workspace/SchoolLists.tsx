@@ -6,6 +6,9 @@ import { Field, inputClass } from "../../ui/SearchSelect";
 import { DataList, DataPill, DataRow } from "../../ui/DataRow";
 import ErrorBanner from "../../ui/ErrorBanner";
 import { shortFromClassSection, shortFromName } from "../../ui/shortName";
+import { plainNameError } from "../../ui/plainName";
+import { plainNameInputProps } from "../../ui/plainNameInput";
+import ConfirmDialog from "../../ui/ConfirmDialog";
 
 function TeacherEditor({
   teacher,
@@ -29,6 +32,8 @@ function TeacherEditor({
       className="grid grid-cols-[minmax(0,1fr)_7rem_minmax(0,1fr)_8rem_auto] gap-2 items-end"
       onSubmit={(e) => {
         e.preventDefault();
+        const nameErr = plainNameError(name, "Teacher name");
+        if (nameErr) return;
         onSave({ name, short_name: short, department, is_active: active });
       }}
     >
@@ -36,11 +41,10 @@ function TeacherEditor({
         <input
           className={`${inputClass} h-10`}
           value={name}
-          onChange={(e) => {
-            const next = e.target.value.toUpperCase();
+          {...plainNameInputProps(name, (next) => {
             setName(next);
             if (!shortTouched) setShort(shortFromName(next, teachers.map((row: any) => row.short_name)));
-          }}
+          }, { upper: true })}
           required
         />
       </Field>
@@ -56,7 +60,7 @@ function TeacherEditor({
         />
       </Field>
       <Field label="Department">
-        <input className={`${inputClass} h-10`} value={department} onChange={(e) => setDepartment(e.target.value.toUpperCase())} />
+        <input className={`${inputClass} h-10`} value={department} {...plainNameInputProps(department, setDepartment, { upper: true })} />
       </Field>
       <Field label="Status">
         <select className={`${inputClass} h-10`} value={active ? "active" : "inactive"} onChange={(e) => setActive(e.target.value === "active")}>
@@ -101,6 +105,12 @@ function ClassEditor({
       className="grid grid-cols-[minmax(0,1fr)_5rem_6rem] gap-2 items-end"
       onSubmit={(e) => {
         e.preventDefault();
+        const nameErr = plainNameError(className, "Class name");
+        if (nameErr) return;
+        if (sectionName.trim()) {
+          const sectionErr = plainNameError(sectionName, "Section name");
+          if (sectionErr) return;
+        }
         onSave({
           class_name: className,
           section_name: sectionName,
@@ -114,11 +124,10 @@ function ClassEditor({
         <input
           className={`${inputClass} h-10`}
           value={className}
-          onChange={(e) => {
-            const next = e.target.value.toUpperCase();
+          {...plainNameInputProps(className, (next) => {
             setClassName(next);
             fillShort(next, sectionName);
-          }}
+          }, { upper: true })}
           required
         />
       </Field>
@@ -126,11 +135,10 @@ function ClassEditor({
         <input
           className={`${inputClass} h-10`}
           value={sectionName}
-          onChange={(e) => {
-            const next = e.target.value.toUpperCase();
+          {...plainNameInputProps(sectionName, (next) => {
             setSectionName(next);
             fillShort(className, next);
-          }}
+          }, { upper: true })}
         />
       </Field>
       <Field label="Short">
@@ -193,6 +201,8 @@ export default function SchoolLists({
   const [saving, setSaving] = useState("");
   const [openTeacherId, setOpenTeacherId] = useState("");
   const [openClassId, setOpenClassId] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<{ kind: "teacher" | "class"; id: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const classInputRef = useRef<HTMLInputElement>(null);
   const teachers = catalog?.teachers || [];
   const years = catalog?.academic_years || [];
@@ -219,6 +229,46 @@ export default function SchoolLists({
     }
   }
 
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setError("");
+    setDeleting(true);
+    try {
+      if (pendingDelete.kind === "teacher") {
+        await api(`/v1/teachers/${pendingDelete.id}`, { method: "DELETE" });
+        if (openTeacherId === pendingDelete.id) setOpenTeacherId("");
+        await onChanged();
+        toast(`Removed teacher “${pendingDelete.name}”.`);
+      } else {
+        await api(`/v1/sections/${pendingDelete.id}`, { method: "DELETE" });
+        if (openClassId === pendingDelete.id) setOpenClassId("");
+        await onChanged();
+        toast(`Removed class “${pendingDelete.name}”.`);
+      }
+      setPendingDelete(null);
+    } catch (err: any) {
+      setError(err.message);
+      setPendingDelete(null);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  const deleteDialog = (
+    <ConfirmDialog
+      open={!!pendingDelete}
+      title={pendingDelete?.kind === "class" ? "Delete class" : "Delete teacher"}
+      body={
+        pendingDelete?.kind === "class"
+          ? `Delete class “${pendingDelete?.name}”? Lessons that use this class must be removed first.`
+          : `Delete teacher “${pendingDelete?.name}”? This cannot be undone if the teacher is unused.`
+      }
+      busy={deleting}
+      onCancel={() => !deleting && setPendingDelete(null)}
+      onConfirm={confirmDelete}
+    />
+  );
+
   if (part === "teachers") {
     return (
       <section className="bg-paper-3 border rounded-xl p-4">
@@ -228,6 +278,11 @@ export default function SchoolLists({
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            const nameErr = plainNameError(teacherName, "Teacher name");
+            if (nameErr) {
+              setError(nameErr);
+              return;
+            }
             submit("teacher", "/v1/teachers", { name: teacherName, department, short_name: teacherShort, is_active: teacherActive }, () => {
               setTeacherName("");
               setTeacherShort("");
@@ -244,11 +299,10 @@ export default function SchoolLists({
                 className={`${inputClass} h-10`}
                 value={teacherName}
                 placeholder="Teacher name"
-                onChange={(e) => {
-                  const name = e.target.value.toUpperCase();
+                {...plainNameInputProps(teacherName, (name) => {
                   setTeacherName(name);
                   if (!teacherShortTouched) setTeacherShort(shortFromName(name, teachers.map((t: any) => t.short_name)));
-                }}
+                }, { upper: true })}
                 required
               />
             </Field>
@@ -269,7 +323,7 @@ export default function SchoolLists({
           </div>
           <div className="min-w-0">
             <Field label="Department">
-              <input className={`${inputClass} h-10`} value={department} placeholder="Optional" onChange={(e) => setDepartment(e.target.value.toUpperCase())} />
+              <input className={`${inputClass} h-10`} value={department} placeholder="Optional" {...plainNameInputProps(department, setDepartment, { upper: true })} />
             </Field>
           </div>
           <div className="min-w-0">
@@ -319,20 +373,11 @@ export default function SchoolLists({
                   }}
                 />
               }
-              onDelete={async () => {
-                setError("");
-                try {
-                  await api(`/v1/teachers/${t.id}`, { method: "DELETE" });
-                  if (openTeacherId === t.id) setOpenTeacherId("");
-                  await onChanged();
-                  toast(`Removed teacher “${t.name}”.`);
-                } catch (err: any) {
-                  setError(err.message);
-                }
-              }}
+              onDelete={() => setPendingDelete({ kind: "teacher", id: t.id, name: t.name })}
             />
           ))}
         </DataList>
+        {deleteDialog}
       </section>
     );
   }
@@ -349,6 +394,18 @@ export default function SchoolLists({
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          const nameErr = plainNameError(className, "Class name");
+          if (nameErr) {
+            setError(nameErr);
+            return;
+          }
+          if (sectionName.trim()) {
+            const sectionErr = plainNameError(sectionName, "Section name");
+            if (sectionErr) {
+              setError(sectionErr);
+              return;
+            }
+          }
           submit(
             "class",
             "/v1/sections",
@@ -378,11 +435,10 @@ export default function SchoolLists({
               className={`${inputClass} h-10`}
               value={className}
               placeholder="Grade 1"
-              onChange={(e) => {
-                const name = e.target.value.toUpperCase();
+              {...plainNameInputProps(className, (name) => {
                 setClassName(name);
                 fillClassShort(name, sectionName);
-              }}
+              }, { upper: true })}
               required
             />
           </Field>
@@ -393,11 +449,10 @@ export default function SchoolLists({
               className={`${inputClass} h-10`}
               value={sectionName}
               placeholder="A"
-              onChange={(e) => {
-                const name = e.target.value.toUpperCase();
+              {...plainNameInputProps(sectionName, (name) => {
                 setSectionName(name);
                 fillClassShort(className, name);
-              }}
+              }, { upper: true })}
             />
           </Field>
         </div>
@@ -466,20 +521,11 @@ export default function SchoolLists({
               />
             }
             deleteLabel="Delete class"
-            onDelete={async () => {
-              setError("");
-              try {
-                await api(`/v1/sections/${s.id}`, { method: "DELETE" });
-                if (openClassId === s.id) setOpenClassId("");
-                await onChanged();
-                toast(`Removed class “${s.name}”.`);
-              } catch (err: any) {
-                setError(err.message);
-              }
-            }}
+            onDelete={() => setPendingDelete({ kind: "class", id: s.id, name: s.name })}
           />
         ))}
       </DataList>
+        {deleteDialog}
     </section>
   );
 }

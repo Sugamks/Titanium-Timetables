@@ -550,27 +550,12 @@ def timetable_report_xlsx(data: dict, view: str = "section", entity: str | None 
     }.get(view, data.get("sections") or [])
     if entity:
         groups = [g for g in groups if g["name"] == entity]
-    teaching = [p for p in periods if (p.get("period_type") or "teaching") == "teaching"]
-    if not teaching:
-        teaching = periods
-    n_periods = len(teaching) or 1
-    ws = wb.active
-    ws.title = _sheet_name(_view_title(view), used)
-    ws.page_setup.orientation = "landscape"
-    ws.page_setup.paperSize = ws.PAPERSIZE_A3
-    ws.page_setup.fitToPage = False
-    ws.page_setup.scale = 100
-    ws.page_margins = PageMargins(left=0.4, right=0.4, top=0.5, bottom=0.4)
-    ws.sheet_properties.pageSetUpPr.fitToPage = False
-    ws.freeze_panes = "B3"
-    ws.print_title_rows = "1:2"
-    ws.sheet_view.showGridLines = False
-    ws.sheet_view.zoomScale = 100
-    ws.sheet_view.zoomScaleNormal = 100
 
-    day_fill = PatternFill("solid", fgColor="F2F2F2")
-    day_font = Font(name="Calibri", size=12, bold=True, color="111111")
-    num_font = Font(name="Calibri", size=9, color="334155")
+    day_fill = PatternFill("solid", fgColor="1E293B")
+    day_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+    period_fill = PatternFill("solid", fgColor="F1F5F9")
+    period_font = Font(name="Calibri", size=10, bold=True, color="0F172A")
+    break_fill = PatternFill("solid", fgColor="FEF3C7")
     name_font = Font(name="Calibri", size=12, bold=True, color="111111")
     wrap_center = Alignment(horizontal="center", vertical="center", wrap_text=True)
     wrap_left = Alignment(horizontal="left", vertical="center", wrap_text=True)
@@ -580,61 +565,71 @@ def timetable_report_xlsx(data: dict, view: str = "section", entity: str | None 
         top=Side(style="thin", color="CBD5E1"),
         bottom=Side(style="thin", color="CBD5E1"),
     )
+    col_count = 1 + max(1, len(days))
 
-    corner = ws.cell(1, 1, "")
-    corner.border = hair
-    corner.fill = day_fill
-    ws.merge_cells(start_row=1, start_column=1, end_row=2, end_column=1)
-    ws.column_dimensions["A"].width = 22
-    ws.row_dimensions[1].height = 24
-    ws.row_dimensions[2].height = 32
-
-    for d_i, d in enumerate(days):
-        start = 2 + d_i * n_periods
-        end = start + n_periods - 1
-        if n_periods > 1:
-            ws.merge_cells(start_row=1, start_column=start, end_row=1, end_column=end)
-        day_cell = ws.cell(1, start, d.get("name") or "")
-        day_cell.font = day_font
-        day_cell.alignment = wrap_center
-        day_cell.fill = day_fill
-        for p_i, p in enumerate(teaching or [{"name": "", "start_time": None}]):
-            col = start + p_i
-            top = ws.cell(1, col)
-            top.border = hair
-            top.fill = day_fill
-            top.alignment = wrap_center
-            label = f"{p_i + 1}"
-            pname = (p.get("name") or "").strip()
-            if pname:
-                label = f"{p_i + 1}\n{pname}"
+    def write_grid(ws, group: dict | None):
+        ws.page_setup.orientation = "landscape"
+        ws.page_setup.paperSize = ws.PAPERSIZE_A4
+        ws.page_setup.fitToPage = True
+        ws.page_setup.fitToWidth = 1
+        ws.page_setup.fitToHeight = 1
+        ws.page_margins = PageMargins(left=0.4, right=0.4, top=0.5, bottom=0.4)
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+        ws.freeze_panes = "B4"
+        ws.print_title_rows = "1:3"
+        ws.sheet_view.showGridLines = False
+        heading = (group or {}).get("name") or _view_title(view)
+        ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=col_count)
+        ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=col_count)
+        ws["A1"] = heading
+        ws["A1"].font = title_font
+        ws["A2"] = subtitle
+        ws["A2"].font = sub_font
+        ws.row_dimensions[1].height = 22
+        ws.row_dimensions[2].height = 16
+        headers = ["Period"] + [d.get("name") or "" for d in days]
+        for i, label in enumerate(headers, 1):
+            cell = ws.cell(3, i, label)
+            cell.fill = day_fill
+            cell.font = day_font
+            cell.alignment = wrap_center
+            cell.border = hair
+        ws.column_dimensions["A"].width = 22
+        for i in range(2, col_count + 1):
+            ws.column_dimensions[get_column_letter(i)].width = 18
+        if not group:
+            empty = ws.cell(4, 1, "Nothing placed for this view yet.")
+            empty.font = name_font
+            return
+        for r_i, p in enumerate(periods):
+            row = 4 + r_i
+            teaching = (p.get("period_type") or "teaching") == "teaching"
+            ws.row_dimensions[row].height = 42 if teaching else 22
+            pname = (p.get("name") or "").strip() or f"Period {r_i + 1}"
             if p.get("start_time"):
-                label = f"{label}\n{p['start_time']}"
-            num = ws.cell(2, col, label)
-            num.font = num_font
-            num.alignment = wrap_center
-            num.border = hair
-            num.fill = PatternFill("solid", fgColor="FFFFFF")
-            ws.column_dimensions[get_column_letter(col)].width = 18
-
-    if not groups:
-        empty = ws.cell(3, 1, "Nothing placed for this view yet.")
-        empty.font = name_font
-        buf = BytesIO()
-        wb.save(buf)
-        return buf.getvalue()
-
-    for r_i, g in enumerate(groups):
-        row = 3 + r_i
-        ws.row_dimensions[row].height = 48
-        name_cell = ws.cell(row, 1, g.get("name") or "")
-        name_cell.font = name_font
-        name_cell.alignment = wrap_left
-        name_cell.border = hair
-        for d_i, d in enumerate(days):
-            for p_i, p in enumerate(teaching):
-                col = 2 + d_i * n_periods + p_i
-                cards = (g.get("cells") or {}).get(f"{d['id']}|{p['id']}", [])
+                pname = f"{pname}\n{p['start_time']}"
+            period_cell = ws.cell(row, 1, pname)
+            period_cell.font = period_font
+            period_cell.alignment = wrap_left
+            period_cell.border = hair
+            period_cell.fill = period_fill if teaching else break_fill
+            if not teaching:
+                label = (p.get("period_type") or "break").replace("_", " ")
+                cell = ws.cell(row, 2, label)
+                cell.alignment = wrap_center
+                cell.border = hair
+                cell.fill = break_fill
+                cell.font = Font(name="Calibri", size=10, italic=True, color="92400E")
+                if len(days) > 1:
+                    ws.merge_cells(start_row=row, start_column=2, end_row=row, end_column=col_count)
+                    for col in range(3, col_count + 1):
+                        extra = ws.cell(row, col)
+                        extra.border = hair
+                        extra.fill = break_fill
+                continue
+            for d_i, d in enumerate(days):
+                col = 2 + d_i
+                cards = (group.get("cells") or {}).get(f"{d['id']}|{p['id']}", [])
                 cell = ws.cell(row, col, _matrix_cell_text(cards, view))
                 cell.alignment = wrap_center
                 cell.border = hair
@@ -644,6 +639,21 @@ def timetable_report_xlsx(data: dict, view: str = "section", entity: str | None 
                     cell.font = Font(name="Calibri", size=10, color=_contrast_font(fill))
                 else:
                     cell.font = Font(name="Calibri", size=10, color="111111")
+
+    if not groups:
+        ws = wb.active
+        ws.title = _sheet_name(_view_title(view), used)
+        write_grid(ws, None)
+        buf = BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+    first = True
+    for g in groups:
+        ws = wb.active if first else wb.create_sheet()
+        first = False
+        ws.title = _sheet_name(g.get("name") or _view_title(view), used)
+        write_grid(ws, g)
 
     buf = BytesIO()
     wb.save(buf)

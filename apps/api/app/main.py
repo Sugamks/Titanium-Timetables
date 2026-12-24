@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from app.auth import decode_token
 from app.config import settings
 from app.database import Base, SessionLocal, engine, ensure_schema
-from app.routers import ai, analytics, designer, document, jobs, operations, publish, scheduling, updates
+from app.routers import ai, analytics, demo, designer, document, jobs, operations, publish, scheduling, updates
 from app.version import APP_VERSION
 from app.seed import ensure_all_groups, ensure_default_time_grid, ensure_lesson_sections, seed_catalog
 from app.services.audit import describe_mutation, record_audit, snapshot_for_audit
@@ -98,6 +98,7 @@ async def audit_mutations(request: Request, call_next):
     return response
 
 app.include_router(scheduling.router)
+app.include_router(demo.router)
 app.include_router(document.router)
 app.include_router(designer.router)
 app.include_router(jobs.router)

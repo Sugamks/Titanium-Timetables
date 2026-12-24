@@ -22,8 +22,26 @@ from app.services.ttl_file import checkpoint_current
 router = APIRouter(prefix="/v1", tags=["publish"])
 
 
-def _push_version(db: Session, v: models.TimetableVersion, user: dict, status: str):
+def _assert_publishable(db: Session, v: models.TimetableVersion) -> dict:
+    tt = v.timetable
+    if tt and (tt.status or "").strip().lower() == "draft":
+        raise HTTPException(400, "This template is still Draft. Finish it and set the status to Active before publishing.")
+    if tt and tt.is_disabled:
+        raise HTTPException(400, "This template is disabled. Enable it before publishing.")
+    if not v.allocations:
+        raise HTTPException(400, "This timetable is unfinished. Generate and place lessons before publishing.")
     health = hard_health(db, v.id)
+    if not health.get("ok"):
+        checks = health.get("checks") or {}
+        incomplete = checks.get("incomplete_lessons") or []
+        if incomplete:
+            raise HTTPException(400, "This timetable is unfinished. Place every lesson card before publishing.")
+        raise HTTPException(400, "Hard clashes remain. Fix them before publishing.")
+    return health
+
+
+def _push_version(db: Session, v: models.TimetableVersion, user: dict, status: str):
+    health = _assert_publishable(db, v) if status == "published" else hard_health(db, v.id)
     for other in v.timetable.versions:
         if other.status in ("published", "saved") and other.id != v.id:
             other.status = "archived"
@@ -183,7 +201,9 @@ class ProfileIn(BaseModel):
 
 @router.get("/me")
 def me(db: Session = Depends(get_db), user=Depends(get_current_user)):
-    return session_profile(user, None, institution=institution_name())
+    # Keep the saved profile. Demo School is only the demo display name.
+    saved = (read_profile().get("institution") or "").strip() or None
+    return session_profile(user, None, institution=saved)
 
 
 @router.get("/profile")
