@@ -23,7 +23,7 @@ export type AuthUser = {
 };
 
 export function profileFromMe(m: {
-  name?: string;
+  name?: string; 
   email?: string;
   username?: string;
   roles?: string[];
